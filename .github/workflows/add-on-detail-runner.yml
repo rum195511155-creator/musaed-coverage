@@ -1,0 +1,100 @@
+name: Musaed AddOnDetail emulator check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: musaed-addon-detail
+  cancel-in-progress: false
+
+jobs:
+  addon-detail:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Check out the exact public test commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: rum195511155-creator/musaed-app
+          ref: 01140aad215e25b18ce4c6c8373cd16ed68ca21b
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Confirm checkout and narrow changes
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = 01140aad215e25b18ce4c6c8373cd16ed68ca21b
+          test "$(git rev-parse HEAD^)" = 56952504fe2578401c792e1d80797c85fb95bf1f
+          test "$(git diff-tree --no-commit-id -r --name-status HEAD)" = $'A\tapp/src/androidTest/java/dev/musaed/app/AddOnDetailCoverageTest.kt'
+      - name: Set up Java
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Python for Chaquopy
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        with:
+          packages: 'platform-tools platforms;android-30 platforms;android-35 build-tools;35.0.0'
+      - name: Enable emulator hardware acceleration
+        shell: bash
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Compile debug and test APKs
+        shell: bash
+        run: bash .github/scripts/gradle-retry.sh ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --stacktrace
+      - name: Write isolated emulator entry point
+        shell: bash
+        run: |
+          cat > "$RUNNER_TEMP/musaed-addon-detail.sh" <<'SCRIPT'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          mkdir -p evidence
+          adb wait-for-device
+          adb shell input keyevent 82
+          adb install -t app/build/outputs/apk/debug/app-debug.apk
+          adb install -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          set +e
+          adb shell am instrument -w -r \
+            -e class dev.musaed.app.AddOnDetailCoverageTest \
+            -e timeout_msec 300000 \
+            dev.musaed.app.test/androidx.test.runner.AndroidJUnitRunner | tee evidence/instrument.txt
+          status=${PIPESTATUS[0]}
+          set -e
+          for name in expanded-skill linked-file code-view; do
+            filename="coverage-add-on-detail-$name.png"
+            if adb exec-out run-as dev.musaed.app cat "files/screenshots/$filename" > "evidence/$filename" && [ -s "evidence/$filename" ]; then
+              :
+            else
+              rm -f "evidence/$filename"
+            fi
+          done
+          test "$status" = 0
+          grep -Eq '^OK \(2 tests\)[[:space:]]*$' evidence/instrument.txt
+          ! grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|Process crashed' evidence/instrument.txt
+          SCRIPT
+      - name: Run one class on one clean emulator
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: '30'
+          profile: pixel_5
+          target: default
+          arch: x86_64
+          emulator-options: '-no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back none'
+          disable-animations: true
+          script: bash "$RUNNER_TEMP/musaed-addon-detail.sh"
+      - name: Retain only test evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: add-on-detail-test-evidence
+          path: evidence/
+          if-no-files-found: ignore
+          retention-days: 7
