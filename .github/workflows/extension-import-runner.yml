@@ -19,13 +19,13 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: rum195511155-creator/musaed-app
-          ref: bf56ee5d9950be03c1424192d371876dd5b37783
+          ref: fe0dd9ac5aa675232db9802f8eeb71cc0cb03ce8
           persist-credentials: false
           fetch-depth: 2
       - name: Confirm checkout and narrow changes
         shell: bash
         run: |
-          test "$(git rev-parse HEAD)" = bf56ee5d9950be03c1424192d371876dd5b37783
+          test "$(git rev-parse HEAD)" = fe0dd9ac5aa675232db9802f8eeb71cc0cb03ce8
           test "$(git rev-parse HEAD^)" = 56952504fe2578401c792e1d80797c85fb95bf1f
           test "$(git diff-tree --no-commit-id -r --name-status HEAD)" = $'A\tapp/src/androidTest/java/dev/musaed/app/2-ExtensionImportCoverageTest.kt'
       - name: Set up Java
